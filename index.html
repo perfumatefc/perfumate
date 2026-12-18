@@ -202,7 +202,8 @@ const store={
       ...p,
       sizes:(p.sizes||[]).map(s=>({
         ml:Number(Array.isArray(s)?s[0]:s.ml),
-        price:Number(Array.isArray(s)?s[1]:s.price)
+        price:Number(Array.isArray(s)?s[1]:s.price),
+        stock:Math.max(0,Number((Array.isArray(s)?s[2]:s.stock)??p.stock??0)||0)
       }))
     };
   });
@@ -225,13 +226,15 @@ function visible(){const q=F.q.trim().toLowerCase();
   return DB.products.filter(p=>p.active&&(F.cat==='all'||p.type===F.cat)&&(!F.gender||p.gender===F.gender)&&(!F.origin||p.origin===F.origin)&&(!F.family||p.tags.includes(F.family))&&(!q||[p.name,p.brand,p.family].join(' ').toLowerCase().includes(q)))}
 
 /* ===== Render ===== */
+const stk=(p,s)=>s.stock!==undefined?s.stock:(p.stock||0);
+const stLabel=n=>n<=0?'Sin stock':n<=5?'Últimas unidades':'Disponible';
 function card(p){
-  const out=p.stock<=0, sz=p.sizes;
+  const sz=p.sizes, out=sz.every(s=>stk(p,s)<=0), fi=Math.max(0,sz.findIndex(s=>stk(p,s)>0)), n0=stk(p,sz[fi]);
   return `<article class="card t-${p.type}"><div class="ph" data-open="${p.id}">${p.img?`<img loading="lazy" src="${esc(p.img)}" alt="${esc(p.name)}">`:BOTTLE}<span class="tag">${p.type==='decant'?'Decant original':'Tubito 35 ml'}</span>${p.demo?'<span class="demo">DEMO</span>':''}</div>
   <div class="cb"><small>${esc(p.brand)} · ${esc(p.family)}</small><h3>${esc(p.name)}</h3><p>${esc(p.desc)}</p>
-  <div class="row"><select data-sz="${p.id}" aria-label="Presentación">${sz.map((s,i)=>`<option value="${i}">${s.ml} ml</option>`).join('')}</select><span class="price" data-pr="${p.id}">${money(sz[0].price)}</span></div>
-  ${out?'<span class="out">Sin stock</span>':`<small>${p.stock<=5?'Últimas unidades':'Disponible'}</small>`}
-  <button class="add" data-add="${p.id}" ${out?'disabled':''}>Agregar al carrito</button></div></article>`}
+  <div class="row"><select data-sz="${p.id}" aria-label="Presentación">${sz.map((s,i)=>`<option value="${i}" ${i===fi?'selected':''}>${s.ml} ml${stk(p,s)<=0?' (sin stock)':''}</option>`).join('')}</select><span class="price" data-pr="${p.id}">${money(sz[fi].price)}</span></div>
+  <small data-st="${p.id}" class="${n0<=0?'out':''}">${stLabel(n0)}</small>
+  <button class="add" data-add="${p.id}" ${n0<=0?'disabled':''}>Agregar al carrito</button></div></article>`}
 function render(){drawChips();const l=visible();
   $('#grid').innerHTML=l.length?l.map(card).join(''):'<p class="sub">No hay perfumes para mostrar con esos filtros. Probá quitar alguno.</p>';
   $('#news').innerHTML=DB.products.filter(p=>p.active).sort((a,b)=>b.created-a.created).slice(0,3).map(card).join('');
@@ -241,8 +244,9 @@ function render(){drawChips();const l=visible();
 /* ===== Carrito ===== */
 const waLink=t=>`https://wa.me/${CFG.wa}?text=${encodeURIComponent(t)}`;
 const prod=id=>DB.products.find(p=>p.id===id);
-function addCart(id,si,qty=1){const p=prod(id),s=p.sizes[si];const k=id+'|'+s.ml;const e=cart.find(i=>i.k===k);
-  if(e)e.qty+=qty;else cart.push({k,id,ml:s.ml,qty});toast('Agregado al carrito');render()}
+function addCart(id,si,qty=1){const p=prod(id),s=p.sizes[si];const k=id+'|'+s.ml;const e=cart.find(i=>i.k===k);const max=stk(p,s),have=e?e.qty:0;let msg='Agregado al carrito';
+  if(have+qty>max){if(have>=max)return toast('No hay más stock de '+s.ml+' ml');qty=max-have;msg='Solo quedan '+max+' unidades de '+s.ml+' ml: agregamos las disponibles'}
+  if(e)e.qty+=qty;else cart.push({k,id,ml:s.ml,qty});toast(msg);render()}
 const line=i=>{const p=prod(i.id);const s=p&&p.sizes.find(s=>s.ml===i.ml);return p&&s?{p,price:s.price}:null};
 const total=()=>cart.reduce((a,i)=>{const l=line(i);return a+(l?l.price*i.qty:0)},0);
 
@@ -349,48 +353,45 @@ function checkout(){const name=$('#cn').value.trim();if(name.length<2){$('#cn').
 const payments={whatsapp:checkout,mercadopago:async()=>{throw new Error('Pendiente de integrar')}};
 
 /* ===== Ficha ===== */
-function openProd(id){const p=prod(id);if(!p)return;
+function openProd(id){const p=prod(id);if(!p)return;const fi=Math.max(0,p.sizes.findIndex(s=>stk(p,s)>0)),f0=stk(p,p.sizes[fi]);
   $('#prodP').innerHTML=`<button class="x" data-close aria-label="Cerrar">×</button>${p.img?`<img style="width:100%;max-height:300px;object-fit:cover" src="${esc(p.img)}" alt="${esc(p.name)}">`:`<div class="ph" style="cursor:default">${BOTTLE}</div>`}
   <small>${esc(p.brand)} · ${esc(p.family)} · ${p.type==='decant'?'Decant original':'Tubito 35 ml (inspiración)'}</small><h2>${esc(p.name)}</h2><p>${esc(p.desc)}</p>
   <div class="notes"><div><b>Salida</b>${esc(p.notes.top)}</div><div><b>Corazón</b>${esc(p.notes.heart)}</div><div><b>Fondo</b>${esc(p.notes.base)}</div></div>
-  <div class="fg"><label>Presentación<select id="ps">${p.sizes.map((s,i)=>`<option value="${i}">${s.ml} ml — ${money(s.price)}</option>`).join('')}</select></label><label>Cantidad<input id="pq" type="number" min="1" max="${Math.max(p.stock,1)}" value="1"></label></div>
-  <button class="btn" data-padd="${p.id}" ${p.stock<=0?'disabled':''}>Agregar al carrito</button>
+  <div class="fg"><label>Presentación<select id="ps">${p.sizes.map((s,i)=>`<option value="${i}" ${i===fi?'selected':''}>${s.ml} ml — ${money(s.price)}${stk(p,s)<=0?' (sin stock)':''}</option>`).join('')}</select></label><label>Cantidad<input id="pq" type="number" min="1" max="${Math.max(f0,1)}" value="1"></label></div>
+  <button class="btn" id="pbtn" data-padd="${p.id}" ${f0<=0?'disabled':''}>Agregar al carrito</button>
   <a class="btn ghost" target="_blank" rel="noopener" href="${waLink('Hola PERFUMATE! Quiero consultar por '+p.name)}">Consultar por WhatsApp</a>`;
   open('#prodOv')}
 
 /* ===== Admin (demo: protección en el navegador, NO es seguridad real) ===== */
 function drawAdmin(edit){const P=$('#admP');
   if(!admin){P.innerHTML=`<button class="x" data-close aria-label="Cerrar">×</button><h2>Administración</h2><label>Email<input id="ae" type="email" autocomplete="username"></label><label>Contraseña<input id="ap" type="password" autocomplete="current-password"></label><button class="btn" id="login">Ingresar</button>`;return}
-  if(edit!==undefined){const p=edit?prod(edit):{id:'',name:'',brand:'',type:'decant',gender:'unisex',origin:'disenador',tags:[],family:'',desc:'',notes:{top:'',heart:'',base:''},sizes:[{ml:5,price:0}],stock:0,active:true,img:''};
+  if(edit!==undefined){const p=edit?prod(edit):{id:'',name:'',brand:'',type:'decant',gender:'unisex',origin:'disenador',tags:[],family:'',desc:'',notes:{top:'',heart:'',base:''},sizes:[{ml:5,price:0,stock:0},{ml:10,price:0,stock:0}],stock:0,active:true,img:''};
+    const szRow=s=>`<div class="szr" style="display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:8px;align-items:end;margin-bottom:8px"><label>ml<input class="z_ml" type="number" min="1" value="${s.ml}"></label><label>Precio<input class="z_pr" type="number" min="0" value="${s.price}"></label><label>Stock<input class="z_st" type="number" min="0" value="${stk(p,s)}"></label><button class="sm" type="button" data-rmsz>Quitar</button></div>`;window.szRow=szRow;
     P.innerHTML=`<button class="x" data-close aria-label="Cerrar">×</button><h2>${edit?'Editar':'Nuevo'} perfume</h2>
     <label>Nombre<input id="f_name" value="${esc(p.name)}"></label><div class="fg"><label>Marca<input id="f_brand" value="${esc(p.brand)}"></label><label>Familia olfativa<input id="f_family" value="${esc(p.family)}"></label>
     <label>Categoría<select id="f_type"><option value="decant" ${p.type==='decant'?'selected':''}>Decant original</option><option value="tubito" ${p.type==='tubito'?'selected':''}>Tubito 35 ml</option></select></label>
     <label>Género<select id="f_gender">${['masculino','femenino','unisex'].map(g=>`<option ${p.gender===g?'selected':''}>${g}</option>`).join('')}</select></label>
-    <label>Origen<select id="f_origin"><option value="disenador" ${p.origin==='disenador'?'selected':''}>Diseñador</option><option value="arabe" ${p.origin==='arabe'?'selected':''}>Árabe</option></select></label>
-    <label>Stock<input id="f_stock" type="number" min="0" value="${p.stock}"></label></div>
+    <label>Origen<select id="f_origin"><option value="disenador" ${p.origin==='disenador'?'selected':''}>Diseñador</option><option value="arabe" ${p.origin==='arabe'?'selected':''}>Árabe</option></select></label></div>
     <label>Etiquetas (dulce, citrico, amaderado, fresco, intenso)<input id="f_tags" value="${esc(p.tags.join(', '))}"></label>
-    <label>Tamaños y precios (ml:precio, separados por coma)<input id="f_sizes" value="${esc(p.sizes.map(s=>(Array.isArray(s)?s[0]:s.ml)+':'+(Array.isArray(s)?s[1]:s.price)).join(', '))}"></label>
+    <div id="f_sizes"><small>Tamaños, precio y stock de cada uno</small>${p.sizes.map(szRow).join('')}</div><button class="sm" type="button" data-addsz>+ Agregar tamaño</button>
     <label>Descripción<textarea id="f_desc" rows="2">${esc(p.desc)}</textarea></label>
     <div class="fg"><label>Notas de salida<input id="f_top" value="${esc(p.notes.top)}"></label><label>Notas de corazón<input id="f_heart" value="${esc(p.notes.heart)}"></label><label>Notas de fondo<input id="f_base" value="${esc(p.notes.base)}"></label>
     <label>Foto<input id="f_img" type="file" accept="image/*"></label></div>
     <label><input type="checkbox" id="f_active" style="width:auto" ${p.active?'checked':''}> Visible en la tienda</label>
     <button class="btn" data-save="${esc(p.id)}">Guardar</button><button class="sm" data-back>Volver</button>`;return}
   P.innerHTML=`<button class="x" data-close aria-label="Cerrar">×</button><h2>Productos</h2><button class="btn" data-edit="">Agregar perfume</button>
-  <table><tr><th>Producto</th><th>Precio</th><th>Stock</th><th></th></tr>${DB.products.map(p=>`<tr><td>${esc(p.name)}${p.active?'':' <small>(oculto)</small>'}<br><small>${p.type}</small></td><td>${p.sizes.map(s=>s.ml+'ml '+money(s.price)).join('<br>')}</td><td>${p.stock}</td>
+  <table><tr><th>Producto</th><th>Precio</th><th>Stock</th><th></th></tr>${DB.products.map(p=>`<tr><td>${esc(p.name)}${p.active?'':' <small>(oculto)</small>'}<br><small>${p.type}</small></td><td>${p.sizes.map(s=>s.ml+'ml '+money(s.price)).join('<br>')}</td><td>${p.sizes.map(s=>s.ml+'ml: '+stk(p,s)).join('<br>')}</td>
   <td><button class="sm" data-edit="${p.id}">Editar</button> <button class="sm" data-tog="${p.id}">${p.active?'Ocultar':'Activar'}</button> <button class="sm" data-del="${p.id}">Borrar</button></td></tr>`).join('')}</table>
   <h2>Pedidos</h2>${DB.orders.length?`<table>${DB.orders.map(o=>`<tr><td>${esc(o.date)}<br>${esc(o.name)}</td><td>${o.items.map(i=>esc(i.qty+'× '+i.name+' '+i.ml+'ml')).join('<br>')}</td><td>${money(o.total)}</td></tr>`).join('')}</table>`:'<p class="sub">Todavía no hay pedidos.</p>'}
   <button class="sm" data-logout>Salir</button>`}
 function shrink(file){return new Promise(res=>{const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const k=Math.min(1,700/im.width),c=document.createElement('canvas');c.width=im.width*k;c.height=im.height*k;c.getContext('2d').drawImage(im,0,0,c.width,c.height);res(c.toDataURL('image/jpeg',.8))};im.src=r.result};r.readAsDataURL(file)})}
 async function saveProd(id){const v=k=>$('#f_'+k).value.trim();
-  const sizes=v('sizes')
-  .split(',')
-  .map(s=>s.split(':').map(x=>Number(x.trim())))
-  .filter(a=>a.length===2&&Number.isFinite(a[0])&&Number.isFinite(a[1])&&a[0]>0&&a[1]>=0)
-  .map(([ml,price])=>({ml,price}));
-  if(v('name').length<2||!sizes.length)return toast('Completá el nombre y los tamaños (ej: 5:1000, 10:1800)');
+  const sizes=[...document.querySelectorAll('#f_sizes .szr')].map(r=>({ml:Number(r.querySelector('.z_ml').value),price:Number(r.querySelector('.z_pr').value),stock:Math.max(0,parseInt(r.querySelector('.z_st').value)||0)})).filter(z=>z.ml>0&&Number.isFinite(z.price)&&z.price>=0);
+  if(v('name').length<2||!sizes.length)return toast('Completá el nombre y al menos un tamaño');
+  if(new Set(sizes.map(z=>z.ml)).size!==sizes.length)return toast('No repitas el mismo tamaño (ml)');
   const old=id?prod(id):null;let img=old?old.img:'';const f=$('#f_img').files[0];if(f)img=await shrink(f);
   const p={id:id||'p'+Date.now(),demo:false,name:v('name'),brand:v('brand'),type:v('type'),gender:v('gender'),origin:v('origin'),tags:v('tags').toLowerCase().split(',').map(s=>s.trim()).filter(Boolean),family:v('family'),desc:v('desc'),
-   notes:{top:v('top'),heart:v('heart'),base:v('base')},sizes,stock:Math.max(0,parseInt(v('stock'))||0),active:$('#f_active').checked,img,created:old?old.created:Date.now()};
+   notes:{top:v('top'),heart:v('heart'),base:v('base')},sizes,stock:sizes.reduce((a,z)=>a+z.stock,0),active:$('#f_active').checked,img,created:old?old.created:Date.now()};
   if(await store.put(p)){await store.pull();render();drawAdmin();toast('Guardado')}}
 
 /* ===== Utilidades UI ===== */
@@ -406,7 +407,7 @@ document.addEventListener('click',e=>{const t=e.target,c=s=>t.closest(s);
   if(x=c('[data-add]')){const s=document.querySelector(`[data-sz="${x.dataset.add}"]`);addCart(x.dataset.add,+s.value)}
   if(x=c('[data-padd]')){addCart(x.dataset.padd,+$('#ps').value,Math.max(1,+$('#pq').value||1));document.querySelectorAll('.ov').forEach(o=>o.classList.remove('open'))}
   if(c('#openCart')){drawCart();open('#cartOv')}
-  if(x=c('[data-q]')){const i=cart[x.dataset.q];i.qty+=+x.dataset.d;if(i.qty<1)cart.splice(x.dataset.q,1);drawCart();render()}
+  if(x=c('[data-q]')){const i=cart[x.dataset.q];const pp=prod(i.id),ss=pp&&pp.sizes.find(z=>z.ml===i.ml);i.qty=Math.min(i.qty+(+x.dataset.d),ss?stk(pp,ss):Infinity);if(i.qty<1)cart.splice(x.dataset.q,1);drawCart();render()}
   if(x=c('[data-rm]')){cart.splice(x.dataset.rm,1);drawCart();render()}
   if(c('#checkout'))payments.whatsapp();
   if(c('#payTransfer'))transferCheckout();
@@ -415,13 +416,21 @@ document.addEventListener('click',e=>{const t=e.target,c=s=>t.closest(s);
   if(c('#admBtn')){drawAdmin();open('#admOv')}
   if(c('#login')){(async()=>{const r=await sb.auth.signInWithPassword({email:$('#ae').value.trim(),password:$('#ap').value});if(r.error)return toast('Email o contraseña incorrectos');admin=true;await store.pull();drawAdmin();render()})()}
   if(c('[data-logout]')){(async()=>{await sb.auth.signOut();admin=false;DB.orders=[];await store.pull();drawAdmin();render()})()}
+  if(c('[data-addsz]'))$('#f_sizes').insertAdjacentHTML('beforeend',window.szRow({ml:'',price:'',stock:0}));
+  if(x=c('[data-rmsz]'))x.closest('.szr').remove();
   if(x=c('[data-edit]'))drawAdmin(x.dataset.edit);
   if(c('[data-back]'))drawAdmin();
   if(x=c('[data-save]'))saveProd(x.dataset.save);
   if(x=c('[data-tog]')){const p=prod(x.dataset.tog);(async()=>{p.active=!p.active;await store.put(p);await store.pull();render();drawAdmin()})()}
   if(x=c('[data-del]')){(async()=>{await sb.from('products').delete().eq('id',x.dataset.del);await store.pull();render();drawAdmin()})()}
 });
-document.addEventListener('change',e=>{const s=e.target.closest('[data-sz]');if(s){const p=prod(s.dataset.sz);document.querySelectorAll(`[data-pr="${p.id}"]`).forEach(n=>n.textContent=money(p.sizes[+s.value].price))}});
+document.addEventListener('change',e=>{const t=e.target,s=t.closest('[data-sz]');
+  if(s){const p=prod(s.dataset.sz),z=p.sizes[+s.value],n=stk(p,z),box=s.closest('.cb');
+    box.querySelector('[data-pr]').textContent=money(z.price);
+    const l=box.querySelector('[data-st]');l.textContent=stLabel(n);l.className=n<=0?'out':'';
+    box.querySelector('[data-add]').disabled=n<=0}
+  if(t.id==='ps'){const b=$('#pbtn'),p=prod(b.dataset.padd),n=stk(p,p.sizes[+t.value]),q=$('#pq');q.max=Math.max(n,1);if(+q.value>n)q.value=Math.max(n,1);b.disabled=n<=0}
+});
 $('#q').addEventListener('input',e=>{F.q=e.target.value;render()});
 $('#waMain').href=waLink('Hola PERFUMATE! Quiero consultar por un perfume');
 $('#waFloat').href=waLink('Hola PERFUMATE! Quiero hacer una consulta');
